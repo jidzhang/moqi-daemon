@@ -44,6 +44,17 @@ configure_file(
   "${CMAKE_CURRENT_BINARY_DIR}/MoqiVersion.rc"
   @ONLY
 )
+# Panel build: this engine ships inside the portable MoqiPanel folder, whose UI is
+# English (Task Manager shows a process's FileDescription). Built in its own tree
+# with -DMOQI_PANEL_VARIANT=ON so the product installers keep the Chinese resource.
+option(MOQI_PANEL_VARIANT "English version resource (portable panel build)" OFF)
+if(MOQI_PANEL_VARIANT)
+  configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/MoqiVersionPanel.rc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/MoqiVersion.rc"
+    @ONLY
+  )
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 add_definitions(/D_UNICODE=1 /DUNICODE=1 /utf-8 /DMOQI_ALLOW_X86_ENGINE)
