@@ -570,10 +570,41 @@ Menu::MenuState DaemonMenuService::gather(DaemonEngine& engine) {
   return state;
 }
 
+// 开关记忆落盘（2026-11-30；2026-12-01 收窄到 en_spacer）：把菜单拨动的开关
+// 写进 user.yaml 的 var/option/<name>——与 rime 自己方案选单
+// （switch_translator.cc）同一落点，启动时 Switcher::RestoreSavedOptions 回读。
+// 范围只有 en_spacer：它是纯菜单开关，没有第二条切换路径。其他开关
+// （ascii_mode 有 Shift 路径、标点/简繁有热键）只记菜单一侧，重启后会回到
+// 过期状态，所以保持改动前的行为不落盘。
+// 落盘时机（实测 2026-12-02）：librime 的 user 配置是弱缓存，各会话的 switcher
+// 持有引用，SetBool 只改内存树；真正写文件发生在这些引用全部释放时——daemon
+// 在用户切走（ON_DEACTIVATE）时跑 RimeSyncUserData 会销毁全部会话，所以拨动后
+// 下一次切走就落盘。强杀/断电前若一次都没切走过会丢（实测：拨动后直接 kill，
+// user.yaml 无此键）。
+void DaemonMenuService::persistSavedOption(const std::string& name, bool value) {
+  const std::vector<std::string> saved =
+      yamlTopLevelList(rimeDataDir_ + L"\\default.yaml", "save_options");
+  if (std::find(saved.begin(), saved.end(), name) == saved.end()) return;
+  RimeRuntime& runtime = RimeRuntime::instance();
+  std::lock_guard<std::recursive_mutex> lock(runtime.mutex());
+  if (runtime.rimeUserConfigOpen == nullptr ||
+      runtime.rimeConfigSetBool == nullptr ||
+      runtime.rimeConfigClose == nullptr) {
+    return;
+  }
+  rimeapi::Config config = {};
+  if (!runtime.rimeUserConfigOpen("user", &config)) return;
+  const std::string key = "var/option/" + name;
+  runtime.rimeConfigSetBool(&config, key.c_str(), value ? 1 : 0);
+  runtime.rimeConfigClose(&config); // 放掉本引用；写回见上面的落盘时机
+}
+
 void DaemonMenuService::applyEngine(DaemonEngine& engine,
                                     const Menu::CommandResult& r) {
   RimeRuntime& runtime = RimeRuntime::instance();
   if (!r.optionToggled.empty()) {
+    bool toggled = false;
+    bool newValue = false;
     {
       std::lock_guard<std::recursive_mutex> lock(runtime.mutex());
       if (runtime.rimeSetOption != nullptr && engine.sessionId() != 0) {
@@ -581,7 +612,16 @@ void DaemonMenuService::applyEngine(DaemonEngine& engine,
                                         r.optionToggled.c_str());
         runtime.rimeSetOption(engine.sessionId(), r.optionToggled.c_str(),
                               cur ? 0 : 1);
+        newValue = cur == 0;
+        toggled = true;
       }
+    }
+    // 开关记忆：RimeSetOption 只改内存，跨重启要靠 user.yaml 的
+    // var/option/<name>（原本只有 rime 自己的方案选单会写）。只对 en_spacer
+    // 落盘——否则用户拨一次重启即回弹（en_spacer 实测复现）；其他开关不碰，
+    // 原因见 persistSavedOption。引擎未就绪时没真拨动，不落盘。
+    if (toggled && r.optionToggled == "en_spacer") {
+      persistSavedOption(r.optionToggled, newValue);
     }
     // Go toggleOption：共享四键之一变了 → 捕获当前值落盘，其他应用激活时
     // 跟随（未启用共享时为空操作）。

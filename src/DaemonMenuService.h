@@ -48,6 +48,9 @@ public:
 
 private:
   std::vector<Menu::MenuSwitchDef> loadSwitchDefs(DaemonEngine& engine);
+  // en_spacer 开关记忆：写进 user.yaml 的 var/option/en_spacer（只此一个开关，
+  // 落盘时机与范围见 .cpp）。
+  void persistSavedOption(const std::string& name, bool value);
   std::vector<ThemeDefinition> loadThemes();
   Json::Value loadAppearanceConfig();
 

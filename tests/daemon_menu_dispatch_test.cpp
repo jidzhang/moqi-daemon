@@ -256,6 +256,68 @@ int main() {
           "cmd: missing option snapshot survives toggle");
   }
 
+  // ---- 10. en_spacer 收进"输入设置"子菜单（2026-11-30 用户定调：
+  //          低频开关不占顶层），且不打乱其余开关的原始索引映射 ----
+  {
+    MenuState s = baseState();
+    // 真实 save_options 序：ascii_mode/full_shape/simplification/.../
+    // ascii_punct/pin_cand/en_spacer（en_spacer 由 prebuild 追加在末尾）。
+    const char* names[] = {"ascii_mode", "full_shape", "simplification",
+                           "ascii_punct", "pin_cand", "en_spacer"};
+    for (const char* n : names) {
+      MenuSwitchDef sw;
+      sw.name = n;
+      sw.states = {"关", "开"};
+      s.switches.push_back(sw);
+      s.options[n] = false;
+    }
+    Json::Value menu = buildMenu(s);
+    bool atTop = false, inSettings = false;
+    int enId = -1;
+    std::string enOption;
+    bool enChecked = true;
+    for (const auto& top : menu) {
+      if (top.get("option", "").asString() == "en_spacer") atTop = true;
+      if (top.get("text", "").asString() != "输入设置") continue;
+      for (const auto& sub : top["submenu"]) {
+        if (sub.get("text", "").asString() == "英文词间自动空格") {
+          inSettings = true;
+          enId = sub["id"].asInt();
+          enOption = sub.get("option", "").asString();
+          enChecked = sub["checked"].asBool();
+        }
+      }
+    }
+    check(!atTop && inSettings && enId == ID_SWITCH_BASE + 5 &&
+              enOption == "en_spacer" && !enChecked,
+          "menu: en_spacer 只在输入设置内（原始索引 id+option+勾选随状态）");
+    // 其余开关仍在顶层且索引未因跳过而重排：ascii_punct 是第 4 项 → 2003。
+    bool punctOk = false;
+    for (const auto& top : menu) {
+      if (top["id"].asInt() == ID_SWITCH_BASE + 3 &&
+          top.get("option", "").asString() == "ascii_punct") {
+        punctOk = true;
+      }
+    }
+    check(punctOk, "menu: 跳过 en_spacer 不重排其余开关索引（ascii_punct=2003）");
+    CommandResult r = handleCommand(enId, s);
+    check(r.action == CmdAction::Local && r.ok &&
+              r.optionToggled == "en_spacer" && s.options["en_spacer"],
+          "cmd: 输入设置里的 en_spacer 走 2000+ 分支本地翻转");
+    // 勾选态跟随：翻转后重建菜单，子菜单项 checked=true。
+    Json::Value menu2 = buildMenu(s);
+    bool checkedAfter = false;
+    for (const auto& top : menu2) {
+      if (top.get("text", "").asString() != "输入设置") continue;
+      for (const auto& sub : top["submenu"]) {
+        if (sub.get("option", "").asString() == "en_spacer") {
+          checkedAfter = sub["checked"].asBool();
+        }
+      }
+    }
+    check(checkedAfter, "menu: en_spacer 翻转后子菜单勾选跟随");
+  }
+
   std::printf("\n%d passed, %d failed\n", g_pass, g_fail);
   return g_fail == 0 ? 0 : 1;
 }

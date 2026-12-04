@@ -30,14 +30,16 @@ int main() {
 
   MenuState st;
   // 与全量金样同序的九开关（扩展项的 option 名以真实引擎为准，这里用
-  // 代表性名字——裁剪只看白名单，与扩展项名字无关）。
+  // 代表性名字——裁剪只看白名单，与扩展项名字无关）+ 第十项 en_spacer
+  //（2026-11-30：低频开关不进顶层，收进"输入设置"子菜单，lite 同样暴露）。
   const char* names[] = {"ascii_mode",   "full_shape",   "simplification",
                          "translation",  "emoji",        "chaizi",
-                         "rime_ext7",    "ascii_punct",  "fix_top"};
+                         "rime_ext7",    "ascii_punct",  "fix_top",
+                         "en_spacer"};
   // 前四项用真实状态文案（断言用）；扩展项文案任意（裁剪后不出现）。
-  const char* st0[] = {"中文", "半角", "简体", "翻译", "💀", "拆分不提示", "地", "。，", "固顶关"};
-  const char* st1[] = {"英文", "全角", "繁体", "翻译", "😄", "拆分提示",   "煋", "．，", "固顶开"};
-  for (size_t k = 0; k < 9; ++k) {
+  const char* st0[] = {"中文", "半角", "简体", "翻译", "💀", "拆分不提示", "地", "。，", "固顶关", "英文空格关"};
+  const char* st1[] = {"英文", "全角", "繁体", "翻译", "😄", "拆分提示",   "煋", "．，", "固顶开", "英文空格开"};
+  for (size_t k = 0; k < 10; ++k) {
     MenuSwitchDef sw;
     sw.name = names[k];
     sw.states = {st0[k], st1[k]};
@@ -93,14 +95,39 @@ int main() {
   }
   check(noneBanned, "lite: 裁剪项（AI/云/WebDAV/同步/维护/帮助/短语/简拼/在线更新）零出现");
 
-  // 3) 输入设置组 = 三项（成对开关/设置入口/分号次选），无 AI。
+  // 3) 输入设置组 = 四项（成对开关/设置入口/分号次选/英文词间自动空格），无 AI。
   bool inputOk = false;
   for (const auto& top : menu) {
     if (top.get("text", "").asString() == "输入设置") {
-      inputOk = top["submenu"].size() == 3;
+      inputOk = top["submenu"].size() == 4;
     }
   }
-  check(inputOk, "lite: 输入设置组恰好三项（无 AI 配置项）");
+  check(inputOk, "lite: 输入设置组恰好四项（无 AI 配置项）");
+
+  // 3b) en_spacer 只在输入设置里、不在顶层；id 用原始索引 2009、带 option。
+  {
+    bool inSettings = false, atTop = false;
+    int enId = -1;
+    std::string enOption;
+    for (const auto& top : menu) {
+      if (top.get("option", "").asString() == "en_spacer") atTop = true;
+      if (top.get("text", "").asString() != "输入设置") continue;
+      for (const auto& sub : top["submenu"]) {
+        if (sub.get("text", "").asString() == "英文词间自动空格") {
+          inSettings = true;
+          enId = sub["id"].asInt();
+          enOption = sub.get("option", "").asString();
+        }
+      }
+    }
+    check(inSettings && !atTop && enId == 2009 && enOption == "en_spacer",
+          "lite: en_spacer 在输入设置内（id=2009 原始索引+option），顶层零出现");
+    MenuState sEn = st;
+    CommandResult rEn = handleCommand(enId, sEn);
+    check(rEn.action == CmdAction::Local && rEn.optionToggled == "en_spacer" &&
+              sEn.options["en_spacer"] == true,
+          "lite: handleCommand(2009) 翻转 en_spacer");
+  }
 
   // 4) 开关命令的原始索引映射：2007 → ascii_punct（未因裁剪重排）。
   MenuState s2 = st;

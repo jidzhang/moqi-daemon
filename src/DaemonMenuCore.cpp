@@ -127,6 +127,13 @@ Json::Value buildMenu(const MenuState& state) {
   // 1) 开关区（save_options 顺序）
   int i = 0;
   for (const auto& sw : state.switches) {
+    // en_spacer（英文词间自动空格）不是常用开关：不进顶层开关区，改挂
+    // "输入设置"子菜单（2026-11-30 用户定调）。索引仍按原始序递增，
+    // handleCommand 的 ID→state.switches[index] 映射因此不变。
+    if (sw.name == "en_spacer") {
+      ++i;
+      continue;
+    }
 #ifdef MOQI_LITE
     if (!liteKeepSwitch(sw.name)) {
       ++i;
@@ -304,6 +311,22 @@ Json::Value buildMenu(const MenuState& state) {
     Json::Value s = makeItem(ID_INPUT_SEMICOLON_SELECT_SECOND, "分号键次选");
     setChecked(s, state.semicolonSecond);
     group["submenu"].append(s);
+    // 英文词间自动空格（en_spacer，2026-11-30）：低频开关收进输入设置。
+    // 沿用开关区原始 id（ID_SWITCH_BASE+index）与 option 字段——
+    // handleCommand 的 2000+ 分支与 DLL 本地翻转链路零改动；文案用子菜单
+    // 惯用的"标签+勾选"式（同组另两项同风格），不用开关区的"A → B"。
+    // lite 同样暴露（白名单只管顶层开关区，不限制设置项）。
+    for (size_t k = 0; k < state.switches.size(); ++k) {
+      if (state.switches[k].name != "en_spacer") continue;
+      const bool on =
+          state.options.count("en_spacer") && state.options.at("en_spacer");
+      Json::Value e = makeItem(ID_SWITCH_BASE + static_cast<int>(k),
+                               "英文词间自动空格");
+      setChecked(e, on);
+      e["option"] = "en_spacer";
+      group["submenu"].append(e);
+      break;
+    }
 #ifndef MOQI_LITE
     // daemon 专属：多数用户找不到 ai_config.json 在哪，就地用记事本打开。
     group["submenu"].append(makeItem(ID_AI_CONFIG, "配置AI助手"));
