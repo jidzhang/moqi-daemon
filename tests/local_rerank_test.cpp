@@ -109,6 +109,30 @@ int main() {
     }
   }
 
+  // --- applyMixedPairRerank 词对次数门槛（2026-12-06 gengx 案 300 → 600）---
+  {
+    RerankConfig cfg;  // 默认 pairFloor=600
+    std::unordered_map<std::string, std::unordered_map<std::string, int>> pairs;
+    pairs["更"]["小"] = 368;
+    pairs["更"]["像"] = 356;
+    std::unordered_map<std::string, int> mass;
+    mass["更新"] = 264;
+    RerankData::instance().injectForTest(cfg, pairs, mass);
+    std::vector<Cand> cands = {{"更新", ""}, {"更像", ""}, {"更小", ""}};
+    int cursor = 0;
+    check(!Moqi::applyMixedPairRerank("gengx", cands, cursor) &&
+              cands[0].first == "更新",
+          "mixedPair: 368/356-count pairs stay below the 600 floor");
+    // 门槛是现成配置项（pair_floor）：显式调回 300 即旧行为。
+    RerankConfig legacy;
+    legacy.pairFloor = 300;
+    RerankData::instance().injectForTest(legacy, pairs, mass);
+    cands = {{"更新", ""}, {"更像", ""}, {"更小", ""}};
+    check(Moqi::applyMixedPairRerank("gengx", cands, cursor) &&
+              cands[0].first == "更小",
+          "mixedPair: pair_floor=300 restores the legacy 更小 promotion");
+  }
+
   // --- applyCollocationRerank（2026-11-26 意见案）三闸回归 ---
   {
     // 完全可拼分 + ≥5 字 + 对数严格占优才换位。注入 没有→意见 有据对，
