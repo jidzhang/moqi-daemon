@@ -244,18 +244,21 @@ bool runFullRedeployImpl(std::string* message) {
     if (message) *message = "当前版本不支持重新部署方案";
     return false;
   }
-  // 1) 重新灌 in-proc patch（用户可能改过方案集目录里的 custom yaml）。
+  // 1) 重新灌运行时补丁（local_behavior.json / gram 档位可能已变）。
+  //    rime_frost.custom.yaml 完全归用户，重部署一律不碰（2026-12-14 定案，
+  //    修复"重部署无条件覆盖用户手改"的缺陷）；用户改完该文件点本命令，
+  //    经随包 schema 的根级 __patch 链在全量 maintenance 中生效。
   const std::wstring schemeDir = currentSchemeDir();
   // 单引擎架构：daemon 的用户目录就是共享目录（%APPDATA%\Moqi\<方案集>），
   // 重部署直接读用户放进去的整包配置，不再需要同步/挂载步骤。
   if (!schemeDir.empty() &&
       !std::filesystem::exists(schemeDir + L"\\default.yaml")) {
-    const std::string patch = buildInProcCustomPatch(
-        schemeDir, utf8ToWs(runtime.sharedDataDirUtf8()));
-    const std::wstring patchPath =
-        runtime.inprocUserDir() + L"\\rime_frost.custom.yaml";
-    if (readFileUtf8(patchPath) != patch) {
-      writeFileUtf8(patchPath, patch);
+    const std::string patch =
+        buildLocalBehaviorPatch(utf8ToWs(runtime.sharedDataDirUtf8()));
+    if (!patch.empty()) {
+      writeOwnedPatchFile(runtime.inprocUserDir() + L"\\" +
+                              kRuntimePatchFileName,
+                          patch);
     }
   }
   // 2) 全量 maintenance（full check）并等完成。

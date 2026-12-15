@@ -278,18 +278,24 @@ def main():
               len((act or {}).get("addButton") or []) == 4)
         check("fresh: inline preedit defaults on", ui.get("inlinePreedit") is True,
               "ui=%r" % ui)
-        check("fresh: candidate count 7", ui.get("candidateCount") == 7,
+        # 全新默认 5（2026-11-10 用户拍板对齐微软/谷歌，DaemonMenuCore.h
+        # candCount=5）；本脚本写于 11-02，期望值一直没跟上，2026-12-14 修正。
+        check("fresh: candidate count 5", ui.get("candidateCount") == 5,
               "ui=%r" % ui)
-        check("fresh: candidate per row 7", ui.get("candPerRow") == 7,
+        check("fresh: candidate per row 5", ui.get("candPerRow") == 5,
               "ui=%r" % ui)
         check("fresh: font is Microsoft YaHei UI",
               ui.get("candFontName") == "Microsoft YaHei UI",
               "ui=%r" % ui)
-        patch_path = os.path.join(MOQI, "Rime", "rime_frost.custom.yaml")
+        # 2026-12-14 定案：产品补丁写托管 moqi_runtime.yaml；
+        # rime_frost.custom.yaml 完全归用户，全新装机不产生该文件。
+        patch_path = os.path.join(MOQI, "Rime", "moqi_runtime.yaml")
         patch = open(patch_path, encoding="utf-8", errors="replace").read() if os.path.exists(patch_path) else ""
-        check("fresh: local_behavior patch generated",
+        check("fresh: local_behavior patch generated (moqi_runtime.yaml)",
               "disable_user_dict_for_patterns" in patch,
               "patch=%r" % patch[:500])
+        check("fresh: user custom.yaml not created",
+              not os.path.exists(os.path.join(MOQI, "Rime", "rime_frost.custom.yaml")))
 
         items = menu(p)
         check("fresh: menu 25 items", len(items) == 25, "n=%d" % len(items))
