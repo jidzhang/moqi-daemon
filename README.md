@@ -22,11 +22,13 @@ Go 侧这些逻辑（~24k 行）中，**按键路径语义已在阶段 2 以 C++
 
 - `../moqi-im-windows/MoqiTextService/RimeCore.h/.cpp`（新提取）：rime.dll
   扁平 API 加载器 + traits/部署 + 键码转换（KeyEvent→rime keysym）
-- `../moqi-im-windows/MoqiTextService/LocalRerank.h/.cpp`：重排/typo memory
-  （无 TextService 耦合）
+- `../moqi-im-windows/extern/moqi-engine-core`（submodule → jidzhang/moqi-engine-core）：
+  重排 / 短窗连贯 / typo memory 静态库（`moqi::engine_core`），与 fcitx5 前端
+  共享同一份代码与调优参数。复用父仓库锁定的版本，TSF 前端与 daemon 自动一致
 - `../moqi-im-windows/proto/ProtoFraming.h`：帧格式
-- jsoncpp：`../moqi-im-windows/jsoncpp` 子目录构建
-- 耦合点在 CMake 以相对路径声明；将来可抽公共静态库解耦。
+- jsoncpp：`../moqi-im-windows/jsoncpp` 子目录构建（engine-core 的 jsoncpp 由
+  本宿主提供：目标名 `moqi_engine_core::jsoncpp`）
+- RimeCore 的耦合点在 CMake 以相对路径声明。
 
 ## 协议（与现行 JSON 管道逐字节兼容）
 

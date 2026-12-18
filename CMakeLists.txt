@@ -17,9 +17,6 @@ option(MOQI_LTCG "LTCG whole-program opt: lower CPU, larger size" ON)
 if(MOQI_LTCG)
   set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
 endif()
-set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Gy")
-set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} /Gy")
-set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /OPT:REF /OPT:ICF")
 
 # Version resource: parse the outer repo's version.txt (moqi-im-windows root,
 # written by release packaging / CI from the release tag) into MAJOR/MINOR/PATCH
@@ -57,7 +54,6 @@ if(MOQI_PANEL_VARIANT)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
-add_definitions(/D_UNICODE=1 /DUNICODE=1 /utf-8 /DMOQI_ALLOW_X86_ENGINE)
 
 # Windows 7 targeting (2026-11-19). ON by default so the shipped package runs on
 # both Windows 7 SP1 and Windows 10/11 (one package for all supported systems).
@@ -65,17 +61,6 @@ add_definitions(/D_UNICODE=1 /DUNICODE=1 /utf-8 /DMOQI_ALLOW_X86_ENGINE)
 # is a separate switch with the same meaning: ON hides Win8+ APIs at compile
 # time and stamps subsystem 6.01.
 option(MOQI_TARGET_WIN7 "Build for Windows 7 SP1 (NT 6.1): hide Win8+ APIs at compile time" ON)
-if(MOQI_TARGET_WIN7)
-    add_definitions(-D_WIN32_WINNT=0x0601 -DNTDDI_VERSION=0x06010000)
-    # 子系统版本只加在 MoqiDaemon 目标上（见下方的 LINK_FLAGS 追加）：
-    # 全局 CMAKE_EXE_LINKER_FLAGS 会把 WINDOWS 子系统套到控制台单元测试上，
-    # 它们立刻因缺 WinMain 而链接失败（2026-11-19 实测）。
-    set(MOQI_DAEMON_SUBSYSTEM_FLAG "/SUBSYSTEM:WINDOWS,6.01")
-    message(STATUS "MOQI_TARGET_WIN7=ON (daemon): _WIN32_WINNT=0x0601, subsystem 6.01")
-else()
-    add_definitions(-D_WIN32_WINNT=0x0602 -DNTDDI_VERSION=0x06020000)
-    set(MOQI_DAEMON_SUBSYSTEM_FLAG "")
-endif()
 
 # Reuse verified sources from moqi-im-windows (coupling documented in README).
 # Submodule layout (2026-11-05): daemon lives at <moqi-im-windows>/moqi-daemon,
@@ -88,6 +73,31 @@ set(TS_DIR "${MOQI_WIN_DIR}/MoqiTextService")
 set(JSONCPP_WITH_TESTS OFF CACHE BOOL "" FORCE)
 set(JSONCPP_WITH_POST_BUILD_UNITTEST OFF CACHE BOOL "" FORCE)
 add_subdirectory("${MOQI_WIN_DIR}/jsoncpp" jsoncpp EXCLUDE_FROM_ALL)
+
+# 引擎核心（重排 / 短窗连贯 / 错字记忆）：复用父仓库锁定的 submodule，
+# TSF 前端与 daemon 自动的版本一致。jsoncpp 由本宿主提供。
+add_library(moqi_engine_core::jsoncpp ALIAS jsoncpp_static)
+add_subdirectory("${MOQI_WIN_DIR}/extern/moqi-engine-core" moqi-engine-core EXCLUDE_FROM_ALL)
+
+# 宿主自己的编译定义与优化开关统一放在 add_subdirectory 之后：目录级
+# add_definitions 与缓存变量 CMAKE_*_FLAGS_* 都会向下传播，/utf-8 /Gy 等
+# MSVC 开关不得泄漏给 jsoncpp / engine-core 子目录（它们自带跨平台选项；
+# 本仓库曾在 Linux 侧构建 daemon 视角的 engine-core 被 /utf-8 /Gy 卡死）。
+add_definitions(/D_UNICODE=1 /DUNICODE=1 /utf-8 /DMOQI_ALLOW_X86_ENGINE)
+if(MOQI_TARGET_WIN7)
+    add_definitions(-D_WIN32_WINNT=0x0601 -DNTDDI_VERSION=0x06010000)
+    # 子系统版本只加在 MoqiDaemon 目标上（见下方的 LINK_FLAGS 追加）：
+    # 全局 CMAKE_EXE_LINKER_FLAGS 会把 WINDOWS 子系统套到控制台单元测试上，
+    # 它们立刻因缺 WinMain 而链接失败（2026-11-19 实测）。
+    set(MOQI_DAEMON_SUBSYSTEM_FLAG "/SUBSYSTEM:WINDOWS,6.01")
+    message(STATUS "MOQI_TARGET_WIN7=ON (daemon): _WIN32_WINNT=0x0601, subsystem 6.01")
+else()
+    add_definitions(-D_WIN32_WINNT=0x0602 -DNTDDI_VERSION=0x06020000)
+    set(MOQI_DAEMON_SUBSYSTEM_FLAG "")
+endif()
+set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Gy")
+set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} /Gy")
+set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /OPT:REF /OPT:ICF")
 
 # add_test 生效前提（此前漏了，ctest 报 No tests were found）。
 enable_testing()
@@ -120,8 +130,6 @@ set(DAEMON_MAIN_SOURCES
   "${CMAKE_CURRENT_BINARY_DIR}/MoqiVersion.rc"
   "${TS_DIR}/RimeCore.cpp"
   "${TS_DIR}/RimeCore.h"
-  "${TS_DIR}/LocalRerank.cpp"
-  "${TS_DIR}/LocalRerank.h"
   "${MOQI_WIN_DIR}/libIME2/src/DebugLogConfig.cpp"
 )
 if(NOT MOQI_LITE)
@@ -222,13 +230,12 @@ target_link_libraries(managed_patch_merge_test jsoncpp_static)
 add_test(NAME managed_patch_merge_test COMMAND managed_patch_merge_test)
 
 # 重排层纯逻辑回归（UTF-8 工具 + 短窗连贯）。直接影响候选排序正确性。
-# RimeCore.cpp 提供 utf8ToWide/fileMtime（LocalRerank.cpp 的传递依赖）。
-add_executable(local_rerank_test tests/local_rerank_test.cpp
-  "${TS_DIR}/LocalRerank.cpp" "${TS_DIR}/LocalRerank.h"
-  "${TS_DIR}/RimeCore.cpp" "${TS_DIR}/RimeCore.h")
+# 引擎核心的回归基线在 moqi-engine-core/tests/smoke.cpp，此处保留 daemon
+# 侧入口以便随 daemon 的 ctest 一起跑。
+add_executable(local_rerank_test tests/local_rerank_test.cpp)
 target_include_directories(local_rerank_test PRIVATE
-  "${TS_DIR}" "${MOQI_WIN_DIR}" "${MOQI_WIN_DIR}/jsoncpp/include")
-target_link_libraries(local_rerank_test jsoncpp_static)
+  "${MOQI_WIN_DIR}/jsoncpp/include")
+target_link_libraries(local_rerank_test moqi::engine_core jsoncpp_static)
 add_test(NAME local_rerank_test COMMAND local_rerank_test)
 
 # 维护命令回归：皮肤 YAML/JSON 导入解析与落盘（rootOverride 重定向）。
@@ -237,10 +244,10 @@ add_executable(daemon_maintenance_test
   src/DaemonMaintenance.cpp
   src/DaemonMaintenance.h
   "${TS_DIR}/RimeCore.cpp"
-  "${TS_DIR}/LocalRerank.cpp")
+  )
 target_include_directories(daemon_maintenance_test PRIVATE
   src "${TS_DIR}" "${MOQI_WIN_DIR}" "${MOQI_WIN_DIR}/jsoncpp/include")
-target_link_libraries(daemon_maintenance_test jsoncpp_static comdlg32)
+target_link_libraries(daemon_maintenance_test moqi::engine_core jsoncpp_static comdlg32)
 add_test(NAME daemon_maintenance_test COMMAND daemon_maintenance_test)
 
 # 云剪贴板配置层回归：JSON 解析/默认值兜底、DPAPI 密码回环、明文密码
@@ -252,10 +259,10 @@ add_executable(cloud_config_test tests/cloud_config_test.cpp
   src/DaemonWebDAV.cpp
   src/DaemonWebDAV.h
   "${TS_DIR}/RimeCore.cpp"
-  "${TS_DIR}/LocalRerank.cpp")
+  )
 target_include_directories(cloud_config_test PRIVATE
   src "${TS_DIR}" "${MOQI_WIN_DIR}" "${MOQI_WIN_DIR}/jsoncpp/include")
-target_link_libraries(cloud_config_test jsoncpp_static crypt32 winhttp advapi32)
+target_link_libraries(cloud_config_test moqi::engine_core jsoncpp_static crypt32 winhttp advapi32)
 add_test(NAME cloud_config_test COMMAND cloud_config_test)
 
 # 引擎级回归：shima 错字提顶后的显示/提交一致性（需 x86 rime.dll 布局，
@@ -273,7 +280,6 @@ add_executable(daemon_engine_desync_test
   src/DaemonWebDAV.cpp
   src/DaemonWebDAV.h
   "${TS_DIR}/RimeCore.cpp"
-  "${TS_DIR}/LocalRerank.cpp"
   # DaemonEngine.cpp 引用 updateToolbarState（2026-11-21 联动改造后），
   # 链 DaemonEngine 的测试必须带工具栏实现；其 daemonLogExtern 依赖由
   # tests/stub_daemonlog.cpp 桩掉。
@@ -281,7 +287,7 @@ add_executable(daemon_engine_desync_test
 target_include_directories(daemon_engine_desync_test PRIVATE
   src "${TS_DIR}" "${MOQI_WIN_DIR}" "${MOQI_WIN_DIR}/proto"
   "${MOQI_WIN_DIR}/jsoncpp/include")
-target_link_libraries(daemon_engine_desync_test jsoncpp_static)
+target_link_libraries(daemon_engine_desync_test moqi::engine_core jsoncpp_static)
 add_test(NAME daemon_engine_desync_test COMMAND daemon_engine_desync_test)
 # desync 测试要装好的产品树（moqi-ime 数据布局 + 与测试进程同架构的
 # rime.dll）。产品树只带 x86 rime.dll，所以 x86 构建默认注入安装目录约定
@@ -310,4 +316,4 @@ target_include_directories(MoqiDaemon PRIVATE
   "${MOQI_WIN_DIR}/jsoncpp/include"
 )
 
-target_link_libraries(MoqiDaemon jsoncpp_static comdlg32 shell32)
+target_link_libraries(MoqiDaemon moqi::engine_core jsoncpp_static comdlg32 shell32)

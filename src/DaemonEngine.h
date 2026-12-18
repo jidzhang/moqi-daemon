@@ -8,7 +8,7 @@
 #define MOQI_HELPER_ENGINE_H_
 
 #include "RimeCore.h"
-#include "LocalRerank.h"
+#include <moqi/engine/LocalRerank.h>
 #include "DaemonAI.h"
 
 #include <atomic>

@@ -3,7 +3,7 @@
 // include 纪律：jsoncpp 先于裸 STL。
 #include <json/json.h>
 
-#include "LocalRerank.h"
+#include <moqi/engine/LocalRerank.h>
 
 #include <cstdio>
 #include <string>
